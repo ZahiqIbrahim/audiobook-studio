@@ -9,6 +9,12 @@
 <h1>Audiobook Studio</h1>
 <nav class="row"><button id="historyBtn" data-icon="history">History</button><button id="books" data-icon="book">Books</button><button id="exports" data-icon="folder">Exports</button></nav>
 </header>
+<dialog id="mediaBox" aria-labelledby="mediaTitle">
+<div class="row"><h2 id="mediaTitle">Exports</h2><button id="mediaRefresh">Refresh</button><button id="mediaClose">Close</button></div>
+<div class="row mediaLocation"><span id="mediaRoot"></span><button id="mediaOpen">Open folder</button></div>
+<div id="mediaNotice" role="status"></div>
+<div id="mediaList"></div>
+</dialog>
 <dialog id="historyBox" aria-labelledby="historyTitle">
 <div class="row"><h2 id="historyTitle">History</h2><button id="closeHistory">Close</button></div>
 <input id="filter" type="search" placeholder="Search titles, authors, files or status" aria-label="Search history">
@@ -93,7 +99,8 @@
 </section>
 <section id="settings">
 <div class="row"><h2>Export</h2><span class="format">MP4 · H.264</span></div>
-<label for="bg">Background</label><div class="row"><select id="bg"></select><button id="browse" title="Browse videos" data-icon="folder"></button></div>
+<label for="bg">Background</label><div class="row"><select id="bg"></select><button id="browse" title="Browse videos and copy to background folder" data-icon="folder"></button></div>
+<small id="importStatus" role="status"></small>
 <div class="exportOptions">
 <div><label for="resolution">Resolution</label><select id="resolution">
 <option value="480">480p</option><option value="720" selected>720p</option>
@@ -309,7 +316,8 @@ function error(e){$('error').textContent='  '+e.message}
 window.onunhandledrejection=e=>error(e.reason)
 function controls(){
  $('library').inert=$('editor').inert=busy
- for(const id of ['upload','privacy','bg','minutes','browse','resolution','profile'])$(id).disabled=busy
+ for(const id of ['upload','privacy','minutes','resolution','profile'])$(id).disabled=busy
+ $('bg').disabled=$('browse').disabled=busy||importing
  $('recycle').disabled=busy||!$('upload').checked
  $('cancelJob').hidden=!busy
  $('cancelJob').disabled=cancelling||starting||!activeJob
@@ -324,7 +332,7 @@ function controls(){
  const waiting=changingPreset||loadingCover&&$('useArt').checked
  $('editStyle').disabled=$('quickPreset').disabled=busy||changingPreset
  $('saveArt').disabled=changingPreset||loadingCover||!$('bookName').value.trim()
- $('run').disabled=busy||generating||connecting||switching||waiting||(!book&&!files.length)
+ $('run').disabled=busy||importing||generating||connecting||switching||waiting||(!book&&!files.length)
  $('existing').disabled=busy||generating||connecting||switching||waiting
  $('run').textContent=busy?'Working…':$('upload').checked?'Create & upload':'Create'
 }
@@ -342,7 +350,8 @@ function setExport({resolution,profile}){
  $('profile').value=profile||'balanced'
  qualityHint()
 }
-$('profile').onchange=qualityHint
+$('profile').onchange=()=>{qualityHint();prepareSelected()}
+$('resolution').onchange=$('bg').onchange=prepareSelected
 let runtime=null, durationRequest=0
 function clock(seconds){
  const n=Math.round(seconds)
@@ -501,9 +510,81 @@ $('local').onclick=async()=>{
  $('description').value='';$('tags').value='audiobook'
 }
 function background(path){$('bg').add(new Option(basename(path),path))}
-$('browse').onclick=async()=>{const [p]=await api('pick',{kind:'video'});if(p){background(p);$('bg').value=p}}
-$('books').onclick=()=>api('open',{folder:'books'})
-$('exports').onclick=()=>api('open',{folder:'final'})
+let importing=false, importVersion=0, backgroundsReady=false, prepareTimer
+function prepareSelected(){
+ clearTimeout(prepareTimer)
+ prepareTimer=setTimeout(()=>prepareVideos([$('bg').value]),350)
+}
+function prepareVideos(paths){
+ if(busy||!paths.length||!paths[0])return
+ api('prepare',{paths,resolution:$('resolution').value,profile:$('profile').value}).catch(error)
+}
+function syncBackgrounds(paths,selected=$('bg').value){
+ const menu=$('bg')
+ if(menu.length!==paths.length||paths.some((path,i)=>menu.options[i].value!==path)){
+  const known=new Set(Array.from(menu.options,o=>o.value))
+  menu.replaceChildren()
+  paths.forEach(background)
+  if(backgroundsReady)prepareVideos(paths.filter(path=>!known.has(path)))
+ }
+ if(paths.includes(selected)&&menu.value!==selected)menu.value=selected
+}
+$('browse').onclick=async()=>{
+ importVersion++;importing=true;controls()
+ $('importStatus').textContent='Adding backgrounds…'
+ try{
+  const paths=await api('pick',{kind:'background'})
+  if(paths.length&&!busy)syncBackgrounds(await api('inputs'),paths[0])
+  $('importStatus').textContent=''
+ }catch(e){$('importStatus').textContent=e.message}
+ finally{importing=false;controls()}
+}
+let mediaRequest=0
+async function showMedia(folder){
+ const request=++mediaRequest, videos=folder==='final'
+ const box=$('mediaBox'), list=$('mediaList'), notice=$('mediaNotice')
+ $('mediaTitle').textContent=videos?'Exports':'Books'
+ $('mediaRoot').textContent=''
+ list.replaceChildren()
+ notice.textContent='Loading…'
+ if(!box.open)box.showModal()
+ $('mediaRefresh').onclick=()=>showMedia(folder)
+ async function openItem(action,id){
+  try{
+   await api('open',{folder,action,id})
+   if(request===mediaRequest)notice.textContent=action==='play'?'Opening in your video player…':'Opened in File Explorer. Check the taskbar if it’s behind Studio.'
+  }catch(e){if(request===mediaRequest)notice.textContent=e.message}
+ }
+ $('mediaOpen').onclick=()=>openItem('open')
+ try{
+  const {path,items}=await api('media',{folder})
+  if(request!==mediaRequest)return
+  $('mediaRoot').textContent=path
+  notice.textContent=items.length?'':videos?'No exported videos yet.':'No downloaded books yet.'
+  for(const item of items){
+   const row=document.createElement('div'), info=document.createElement('div')
+   const title=document.createElement('strong'), detail=document.createElement('small')
+   row.className='row'
+   title.textContent=item.name
+   const chapters=videos?'':item.count+(item.count===1?' chapter · ':' chapters · ')
+   detail.textContent=chapters+(item.size/1e6).toLocaleString(undefined,{maximumFractionDigits:2})+' MB · '+new Date(item.modified*1000).toLocaleString()
+   info.append(title,detail)
+   row.append(info)
+   function button(label,action){
+    const btn=document.createElement('button')
+    btn.textContent=label
+    btn.onclick=()=>openItem(action,item.id)
+    row.append(btn)
+   }
+   if(videos)button('Play','play')
+   button(videos?'Show file':'Open','show')
+   list.append(row)
+  }
+ }catch(e){if(request===mediaRequest)notice.textContent=e.message}
+}
+$('mediaClose').onclick=()=>$('mediaBox').close()
+$('books').onclick=()=>showMedia('books')
+$('exports').onclick=()=>showMedia('final')
 async function start(mode){
  if(busy||generating||starting)return
  $('error').textContent=''
@@ -606,8 +687,10 @@ async function poll(){
  if(starting||polling)return
  polling=true
  try{
- const state=await api('state')
+ const version=importVersion
+ const state=await api('state',{backgrounds:!busy&&!importing})
  if(starting)return
+ if(!state.busy&&!importing&&version===importVersion&&state.backgrounds)syncBackgrounds(state.backgrounds)
  const finished=busy&&!state.busy
  const restore=state.busy&&!busy&&state.job!==activeJob
  activeJob=state.job;cancelling=state.cancelling;busy=state.busy;controls()
@@ -625,9 +708,11 @@ async function poll(){
 /* THUMBNAIL */
 async function init(){
  controls()
- await Promise.all([loadProjects(),api('inputs').then(paths=>paths.forEach(background)),loadPreset(),
+ await Promise.all([loadProjects(),api('inputs').then(paths=>syncBackgrounds(paths)),loadPreset(),
                     api('export-settings').then(setExport)])
  await poll()
+ backgroundsReady=true
+ prepareSelected()
  if(!busy)search()
  setInterval(poll,1000)
 }

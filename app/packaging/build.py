@@ -49,6 +49,8 @@ def assets():
 
 
 def freeze():
+    if (DIST / "Data").exists():
+        raise RuntimeError("Data found in the build output. Move it outside the release folder before rebuilding.")
     assets()
     cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--windowed", "--onedir",
            "--noupx", "--name", NAME, "--icon", BUILD / "studio.ico",
@@ -77,6 +79,8 @@ def freeze():
 
 
 def package():
+    if (DIST / "Data").exists():
+        raise RuntimeError("Refusing to package user data.")
     files = sorted(p for p in DIST.rglob("*") if p.is_file())
     assert (DIST / "Audiobook Studio.exe") in files
     for p in files:

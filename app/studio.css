@@ -88,6 +88,13 @@ dialog::backdrop{background:#101c34a8}
 #records small{display:block;margin-top:3px}
 a{color:var(--blue)}a:hover{color:#123995}
 #records button{float:right}
+.mediaLocation{margin:14px 0 6px;background:var(--wash);padding:9px;border-radius:7px}
+#mediaRoot,#mediaList .row>div{flex:1;overflow-wrap:anywhere}
+#mediaRoot,#mediaNotice{font-size:12px;color:var(--sub)}
+#mediaNotice:not(:empty){padding:8px 0}
+#mediaList{max-height:55vh;overflow:auto}
+#mediaList .row{padding:12px 0;border-bottom:1px solid var(--line)}
+#mediaList small{display:block;margin-top:3px}
 @media(min-width:1600px) and (min-height:960px){
 #description{height:clamp(100px,calc(30vh - 190px),220px)}
 }

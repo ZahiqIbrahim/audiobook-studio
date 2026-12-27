@@ -4,8 +4,8 @@ Studio is a local, single-user Windows application. Keep the server on loopback.
 
 ## Local data
 
-- The source app saves media, cache and history under `app/`. The installed app uses `%LOCALAPPDATA%\AudiobookStudio\workspace`.
-- Both editions use `%LOCALAPPDATA%\AudiobookStudio` for settings, thumbnail designs and account data. Copies running under the same Windows login can access that profile. Windows protects saved Gemini keys, imported OAuth configurations and channel tokens. History, media, account labels and thumbnails can contain personal information.
+- The source app saves media, cache and history under `app/`. The installed app uses `Data/workspace/`.
+- Both editions use `Data/` for settings, thumbnail designs and account data. Keep this folder private, including when syncing or sharing the application directory. Development builds share the project root data folder. Windows protects saved Gemini keys, imported OAuth configurations and channel tokens. History, media, account labels and thumbnails can contain personal information.
 - Search and download requests go to Internet Archive. Gemini generation and Google sign-in use external services. YouTube uploads include the selected video, metadata and optional thumbnail.
 
 ## Before sharing

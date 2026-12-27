@@ -1,5 +1,8 @@
 import base64
 import hashlib
+import json
+import os
+from collections import deque
 import math
 from functools import lru_cache
 import re
@@ -14,7 +17,7 @@ from urllib.parse import quote
 import requests
 import job_control as control
 import threading
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
@@ -177,7 +180,8 @@ def cover(identifier):
     raise ValueError("No cover available. Choose a cover image.")
 
 
-def download(book, report, root=BOOKS):
+@contextmanager
+def downloading(book, report, root=BOOKS, on_complete=None):
     identifier = book["identifier"]
     if not re.fullmatch(r"[\w.-]+", identifier) or identifier in (".", ".."):
         raise ValueError("Invalid Archive identifier")
@@ -203,6 +207,7 @@ def download(book, report, root=BOOKS):
                 last = now
                 speed = transferred / max(.01, now-started) / 1048576
                 report(f"Chapters {completed}/{len(paths)} · {speed:.1f} MiB/s")
+            return completed == len(paths)
 
     def fetch(pair):
         control.check()
@@ -221,7 +226,6 @@ def download(book, report, root=BOOKS):
 
         if valid(path):
             report(f"Already saved · {path.name}")
-            progress(finished=True)
             return
         if not hasattr(local, "client"):
             with guard:
@@ -250,7 +254,6 @@ def download(book, report, root=BOOKS):
                 if not valid(temp):
                     raise ValueError("Incomplete chapter")
                 temp.replace(path)
-                progress(finished=True)
                 return
             except (requests.RequestException, ValueError) as exc:
                 if attempt == 2:
@@ -258,14 +261,24 @@ def download(book, report, root=BOOKS):
                 control.stopped.wait(2 ** attempt)
 
     with ExitStack() as stack, ThreadPoolExecutor(max_workers=4) as pool:
-        jobs = [pool.submit(fetch, pair) for pair in zip(tracks, paths)]
+        def verified(pair):
+            fetch(pair)
+            if progress(finished=True) and on_complete:
+                on_complete(folder)
+
+        jobs = [pool.submit(verified, pair) for pair in zip(tracks, paths)]
         try:
+            yield paths, jobs
             for future in jobs:
                 future.result()
         finally:
             for future in jobs:
                 future.cancel()
-    return paths
+
+
+def download(book, report, root=BOOKS):
+    with downloading(book, report, root) as (paths, _):
+        return paths
 
 
 def ff(*args):
@@ -276,7 +289,17 @@ def ff(*args):
         raise RuntimeError(error.decode(errors="replace")[-650:])
 
 
+_background_locks = [threading.Lock() for _ in range(32)]
+
+
 def prepare_background(background, cache, report, resolution="720", profile="balanced"):
+    key = (Path(background).resolve(), resolution, profile)
+    with _background_locks[hash(key) % len(_background_locks)]:
+        control.check()
+        return _prepare_background(background, cache, report, resolution, profile)
+
+
+def _prepare_background(background, cache, report, resolution, profile):
     validate_export(resolution, profile)
     width = RESOLUTIONS[resolution]
     fps, quality, _, _ = PROFILES[profile]
@@ -336,23 +359,53 @@ def prepare_background(background, cache, report, resolution="720", profile="bal
             return target
 
 
-def is_mono(path):
-    if not shutil.which(FFPROBE):
-        return False
+def audio_info(path):
+    fields = "codec_name,profile,sample_rate,channels,bit_rate,duration,start_time"
     with control.process([FFPROBE, "-v", "error", "-select_streams", "a:0",
-                            "-show_entries", "stream=channels", "-of", "csv=p=0", path],
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE) as probe:
-        output, _ = probe.communicate()
-    return probe.returncode == 0 and output.strip() == b"1"
+                          "-show_entries", "stream=" + fields, "-of", "json", path],
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        output, _ = proc.communicate()
+    if proc.returncode or not (streams := json.loads(output).get("streams")):
+        raise ValueError(f"Cannot read audio from {Path(path).name}")
+    return streams[0]
 
 
-def decoded_audio(files, channels, report):
+def copy_duration(path, info, profile, limit):
+    # A single MP4-family AAC track has reliable timestamps and encoder delay.
+    # Concatenating separate AAC tracks can introduce gaps at chapter joins.
+    if Path(path).suffix.lower() not in {".mp4", ".m4a", ".m4b", ".mov"}:
+        return None
+    try:
+        channels = int(info["channels"])
+        duration = float(info["duration"])
+        if (info["codec_name"] == "aac" and info["profile"] == "LC"
+                and int(info["sample_rate"]) in (44100, 48000)
+                and channels in (1, 2) and (profile != "still" or channels == 1)
+                and abs(float(info["start_time"])) < .001 and 0 < duration <= limit
+                and 0 < int(info["bit_rate"]) <= PROFILES[profile][channels + 1] * 1010):
+            return duration
+    except (KeyError, ValueError, TypeError):
+        pass
+    return None
+
+
+def decoded_audio(files, channels, report, downloads=None):
     # Decode a bounded group of inputs together. Normalize each before joining so
     # chapter boundaries use actual samples, including MP3 encoder delay trimming.
     layout = "mono" if channels == 1 else "stereo"
-    for offset in range(0, len(files), 12):
-        batch = files[offset:offset+12]
+    offset = 0
+    while offset < len(files):
+        end = min(offset+12, len(files))
+        if downloads:
+            downloads[offset].result()
+            for index in range(offset+1, end):
+                if not downloads[index].done():
+                    end = index
+                    break
+                downloads[index].result()
+        batch = files[offset:end]
         report(f"Reading chapters {offset+1}–{offset+len(batch)} of {len(files)}")
+        offset = end
         inputs = []
         filters = []
         for i, source in enumerate(batch):
@@ -376,59 +429,142 @@ def decoded_audio(files, channels, report):
                     proc.kill()
 
 
-def encode_parts(files, audio, seconds, report, video, profile="balanced"):
-    # Stream decoded samples into the encoder. Split before AAC encoding so an
-    # arbitrarily long chapter can span parts without seeking or dropping samples.
-    # Avoid encoding two identical channels for mono narration.
-    channels = 1
-    if profile != "still":
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            channels = 1 if all(pool.map(is_mono, dict.fromkeys(files))) else 2
+# FFmpeg's native AAC-LC encoder consumes 1024 samples per packet and has
+# one packet of delay. Cut only at packet boundaries, with context on both sides.
+AAC_FRAME = 1024
+BLOCK_FRAMES = 5120
+WORKERS = max(1, min(4, (os.cpu_count() or 2) // 2))
+
+
+def encode_block(pcm, channels, bitrate, preroll, frames):
+    with control.process([FFMPEG, "-nostdin", "-v", "error", "-f", "s16le",
+                          "-ar", str(RATE), "-ac", str(channels), "-i", "pipe:0",
+                          "-c:a", "aac", "-aac_coder", "fast", "-b:a", f"{bitrate}k",
+                          "-f", "adts", "pipe:1"], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        encoded, errors = proc.communicate(pcm)
+    if proc.returncode:
+        raise RuntimeError(errors.decode(errors="replace")[-650:] or "Audio encoding failed.")
+    # Preserve the first priming packet for the MP4 edit list. Later blocks
+    # discard their own priming and warm-up packets to avoid gaps at joins.
+    start = pos = 0
+    skip = 1 + preroll if preroll else 0
+    for i in range(1 + preroll + frames):
+        if i == skip:
+            start = pos
+        if pos+7 > len(encoded) or encoded[pos] != 255 or encoded[pos+1] & 0xf6 != 0xf0:
+            raise RuntimeError("Invalid AAC frame from FFmpeg.")
+        length = ((encoded[pos+3] & 3) << 11) | (encoded[pos+4] << 3) | (encoded[pos+5] >> 5)
+        if length < 7 or pos + length > len(encoded):
+            raise RuntimeError("Incomplete AAC frame from FFmpeg.")
+        pos += length
+    return encoded[start:pos]
+
+
+def encode_parts(files, audio, seconds, report, video, profile, channels, downloads=None):
     bitrate = PROFILES[profile][channels + 1]
-    bytes_per_second = RATE * channels * 2
-    limit = int(seconds * bytes_per_second)
-    chunks = decoded_audio(files, channels, report)
+    frame_bytes = AAC_FRAME * channels * 2
+    block = BLOCK_FRAMES * frame_bytes
+    context = 2 * frame_bytes
+    limit = int(seconds * RATE) * channels * 2
+    chunks = decoded_audio(files, channels, report, downloads)
+    buffer = bytearray()
+    eof = False
+    def fill(size):
+        nonlocal eof
+        while len(buffer) < size and not eof:
+            control.check()
+            if video.done():
+                video.result()
+            chunk = next(chunks, None)
+            if chunk is None:
+                eof = True
+            else:
+                buffer.extend(chunk)
+
     try:
-        chunk = next(chunks, b"")
-        n = 0
-        while chunk:
-            n += 1
-            report(f"Creating part {n} · {bitrate} kb/s {'mono' if channels == 1 else 'stereo'} audio")
-            count = 0
-            with tempfile.TemporaryFile() as errors, control.process([
-                FFMPEG, "-nostdin", "-v", "error", "-y",
-                "-f", "s16le", "-ar", str(RATE), "-ac", str(channels), "-i", "pipe:0",
-                "-c:a", "aac", "-aac_coder", "fast", "-b:a", f"{bitrate}k", audio
-            ], stdin=subprocess.PIPE, stderr=errors) as proc:
-                try:
-                    while chunk and count < limit:
-                        if video.done():
-                            video.result()
-                        size = min(limit-count, len(chunk))
-                        proc.stdin.write(chunk[:size])
+        with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+            fill(1)
+            n = 0
+            while buffer:
+                n += 1
+                report(f"Part {n} · {bitrate} kb/s AAC · up to {WORKERS} parallel encoders")
+                count = 0
+                before = b""
+                pending = deque()
+                with audio.open("wb") as out:
+                    while count < limit and (buffer or not eof):
+                        capacity = min(block, limit-count)
+                        fill(min(capacity+context, limit-count))
+                        size = min(capacity, len(buffer))
+                        if not size:
+                            break
+                        if len(pending) >= WORKERS:
+                            out.write(pending.popleft().result())
+                        pcm = before + bytes(memoryview(buffer)[:min(size+context,limit-count)])
+                        pending.append(pool.submit(encode_block, pcm, channels, bitrate,
+                                                   len(before)//frame_bytes, math.ceil(size/frame_bytes)))
+                        del pcm
+                        before = bytes(buffer[max(0,size-context):size])
+                        del buffer[:size]
                         count += size
-                        chunk = chunk[size:]
-                        if not chunk and count < limit:
-                            chunk = next(chunks, b"")
-                    proc.stdin.close()
-                    if proc.wait():
-                        raise BrokenPipeError()
-                except BrokenPipeError:
-                    errors.seek(0)
-                    raise RuntimeError(errors.read().decode(errors="replace")[-650:] or "Audio encoding failed.") from None
-                finally:
-                    if proc.poll() is None:
-                        proc.kill()
-            if not chunk:
-                chunk = next(chunks, b"")
-            yield n, count / bytes_per_second, bool(chunk)
+                    while pending:
+                        out.write(pending.popleft().result())
+                fill(1)
+                yield n, count / (RATE * channels * 2), bool(buffer)
     finally:
         chunks.close()
 
 
+def audio_parts(files, audio, limit, report, video, profile, downloads):
+    def inspect(index, jobs):
+        if jobs:
+            jobs[index].result()
+        return audio_info(files[index])
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        probes = [pool.submit(inspect, i, downloads) for i in range(len(files))]
+        first = probes[0].result()
+        if len(files) == 1:
+            duration = copy_duration(files[0], first, profile, limit)
+            if duration:
+                report("Copying compatible AAC audio without re-encoding")
+                yield 1, duration, False, files[0]
+                return
+
+        def layout():
+            return 1 if profile == "still" or all(p.result()["channels"] == 1 for p in probes) else 2
+
+        if downloads:
+            # Begin immediately. Check the layout of later chapters before publishing
+            # the first part so a mixed recording never loses stereo information.
+            channels = 1 if profile == "still" or first["channels"] == 1 else 2
+        else:
+            channels = layout()
+        while True:
+            parts = encode_parts(files, audio, limit, report, video, profile, channels, downloads)
+            try:
+                for n, duration, more in parts:
+                    if downloads:
+                        for job in downloads:
+                            job.result()
+                        downloads = None
+                        if channels != layout():
+                            channels = 2
+                            report("Mixed channel layouts · restarting audio in stereo")
+                            break
+                    yield n, duration, more, audio
+                else:
+                    return
+            finally:
+                parts.close()
+
+
 def render(files, background, title, minutes, report, root=FINAL, on_part=None,
-           resolution="720", profile="balanced"):
+           resolution="720", profile="balanced", downloads=None):
     validate_export(resolution, profile)
+    if not files:
+        raise ValueError("Select an audio file.")
     if not 1 <= minutes <= 660 or not title.strip():
         raise ValueError("Enter a title and a limit between 1 and 660 minutes (11 hours).")
     if not shutil.which(FFMPEG):
@@ -441,16 +577,27 @@ def render(files, background, title, minutes, report, root=FINAL, on_part=None,
         report(f"{resolution}p · {profile.capitalize()} · {PROFILES[profile][0]} fps")
         video = pool.submit(prepare_background, background, cache, report, resolution, profile)
         stage = Path(tmp) / "part.mp4"
-        audio = Path(tmp) / "audio.m4a"
-        parts = encode_parts(files, audio, minutes * 60 - PART_MARGIN, report, video, profile)
+        audio = Path(tmp) / "audio.aac"
+        parts = audio_parts(files, audio, minutes * 60 - PART_MARGIN, report, video, profile, downloads)
         try:
-            for n, duration, has_more in parts:
+            for n, duration, has_more, track in parts:
                 loop = video.result()
                 report(f"Writing part {n} · {duration/60:.1f} minutes")
                 # Explicit duration prevents stream-copy read-ahead from adding
                 # silent frames past the end of each part.
-                ff("-stream_loop", "-1", "-i", loop, "-i", audio,
-                   "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-t", str(duration), stage)
+                audio_input, filters = [], []
+                if track == audio:
+                    audio_input = ["-itsoffset", str(-AAC_FRAME / RATE), "-f", "aac"]
+                    # ADTS carries whole frames. Trim the final packet's duration
+                    # to the real sample count in the MP4 timeline.
+                    samples = round(duration * RATE)
+                    last = math.ceil(samples / AAC_FRAME)
+                    tail = samples % AAC_FRAME or AAC_FRAME
+                    filters = ["-bsf:a", "aac_adtstoasc,setts=duration="
+                               f"'if(eq(N,{last}),DURATION*{tail}/{AAC_FRAME},DURATION)'"]
+                ff("-stream_loop", "-1", "-i", loop, *audio_input, "-i", track,
+                   "-map", "0:v:0", "-map", "1:a:0", "-map_metadata", "-1", "-map_chapters", "-1",
+                   "-c", "copy", *filters, "-t", str(duration), stage)
                 if not output:
                     dest = Path(tempfile.mkdtemp(prefix=safe(title) + " - ", dir=root))
                 suffix = f" - Part {n}" if n > 1 or has_more else ""

@@ -61,14 +61,14 @@ No Google account or Gemini key is needed for downloads or local exports.
 1. Under **YouTube**, turn **Auto-upload** off.
 2. In **LibriVox**, search by title or author. Choose **Newest** or **Popular** and select a recording. Use the page arrows or show 10, 25 or 50 results at a time.
 3. Choose your next step. For a video, complete steps 4?7 before clicking **Create**.
-   - **Download** saves the MP3 chapters without creating or uploading a video. Click **Books** to open the downloads. Completed downloads are marked done. **Mark undone** clears that status.
+   - **Download** saves the MP3 chapters without creating or uploading a video. Click **Books** to see chapter counts and open a book folder. Completed downloads are marked done. **Mark undone** clears that status.
    - **Create** downloads the chapters automatically as part of making a video. You can skip the separate download step. Studio reuses valid chapters already on disk.
    - **Local audio** lets you pick files on your PC instead of using LibriVox.
-4. For a video, go to **Export → Background** and click the folder button to choose a video file. To list backgrounds automatically on startup, put them in `app/input/`. Create the folder if needed. The packaged edition also has a built-in background.
+4. For a video, go to **Export → Background** and click the folder button to choose a video file. Studio copies selected videos to `Data/workspace/input/`. You can also drop videos there in File Explorer. Studio refreshes the list while idle and prepares new backgrounds for your chosen quality. The packaged edition keeps Midnight available alongside your own videos.
 5. Choose a resolution and quality. **720p Compact** keeps motion while reducing size. **Smallest** uses the first frame as a still image and 48 kb/s mono audio. Check that the first frame looks good.
 6. Set **Part limit** in minutes, up to **660**. Expand the estimated part count to preview names and durations. Multiple parts get **Part 1**, **Part 2** and so on.
 7. Check **Book title** and **Author**. Use **Cover** or **Design** to customize the thumbnail. Review **Video details**, then click **Create**.
-8. Watch **Activity** for completion. Click **Exports** to open the MP4 files and **History** to review completed work.
+8. Watch **Activity** for completion. Open **Exports** and click **Play** or **Show file**. Use **History** to review completed work.
 
 The library uses Internet Archive to find and download LibriVox recordings. Check that you have permission to publish the recording, artwork and background before uploading.
 
@@ -169,8 +169,16 @@ For LibriVox, generation sends the recording title and creator from the catalog 
 | No background is listed | Use the folder button beside **Background** to choose a video. The source download does not include personal media. |
 | FFmpeg or Python is missing | Reopen PowerShell after installation, run the version checks in section 1 and confirm the virtual environment was created beside `start.bat`. |
 
+## How Studio speeds up exports
+
+Studio processes verified chapters while later downloads finish. It can copy a compatible single AAC-LC track directly when it fits the part limit and quality settings. Other recordings use up to four parallel audio encoders. Studio caches short background loops by file, resolution and quality, using NVIDIA encoding when available and CPU encoding as a fallback.
+
 ## Data and development
 
-The source edition saves books in `app/books/` and exports in `app/final/`. Packaged builds use `%LOCALAPPDATA%\AudiobookStudio\workspace`. Both editions can access settings saved under the same Windows account.
+The source edition saves books in `app/books/` and exports in `app/final/`. The packaged app saves media and history under `Data/workspace/`. Settings, templates and Windows-protected credentials live in `Data/` beside the standalone EXE or at the project root for development builds. Keep that folder private and writable.
+
+If upgrading from a version that used `%LOCALAPPDATA%\AudiobookStudio`, close Studio and back up the old folder first. Copy its contents into an empty `Data/` folder before launching. Existing history entries may still refer to the old location. Use **Books** and **Exports** to find moved files.
+
+Run `python app/packaging/test_pipeline.py -v` from the repository root with the dependencies and FFmpeg installed to check the rendering pipeline offline.
 
 Keep credentials, account databases, logs and media out of commits and support requests. Read [Security and privacy](SECURITY.md) before sharing files. See [Windows builds](app/packaging/README.md) for packaging and testing.

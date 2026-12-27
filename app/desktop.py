@@ -46,6 +46,7 @@ def main():
             if not idle:
                 messagebox.showinfo("Studio is busy", "Finish or cancel the current job first.", parent=window)
                 return
+            interface.control.cancel()
             server.shutdown()
             window.destroy()
 

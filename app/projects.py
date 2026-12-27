@@ -1,15 +1,13 @@
 ﻿"""Local OAuth client profiles. Only profile names and opaque IDs go to the page."""
 import hashlib
 import json
-import os
 import re
 import sqlite3
 from contextlib import closing
-from pathlib import Path
 
+from studio_paths import DATA as ROOT
 from windows_store import protected
 
-ROOT = Path(os.environ["LOCALAPPDATA"]) / "AudiobookStudio"
 
 
 def validate(text):

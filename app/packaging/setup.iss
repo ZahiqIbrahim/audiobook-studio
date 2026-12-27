@@ -3,7 +3,7 @@ AppId={{F24751A6-9539-47DF-AFF6-F7B004FEFC28}
 AppName=Audiobook Studio
 AppVersion=1.0.0
 VersionInfoVersion=1.0.0.0
-DefaultDirName={localappdata}\Programs\Audiobook Studio
+DefaultDirName={userdocs}\Audiobook Studio
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -20,7 +20,7 @@ WizardStyle=modern
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Files]
-Source: "..\..\release\Audiobook Studio\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\release\Audiobook Studio\*"; DestDir: "{app}"; Excludes: "Data\*"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\Audiobook Studio"; Filename: "{app}\Audiobook Studio.exe"

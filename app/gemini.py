@@ -1,12 +1,12 @@
 import json
 import os
-from pathlib import Path
+from studio_paths import DATA
 
 import requests
 
 from windows_store import protected
 
-KEY_FILE = Path(os.environ["LOCALAPPDATA"]) / "AudiobookStudio" / "gemini.key"
+KEY_FILE = DATA / "gemini.key"
 URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent"
 
 
