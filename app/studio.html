@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#152239"><title>Audiobook Studio</title>
+<style>/* STYLES */</style>
+<body>
+<a class="skip" href="#editor">Skip to editor</a>
+<header class="row">
+<svg class="brand" aria-hidden="true" viewBox="0 0 32 32"><path d="M2 7v18l14 4 14-4V7M7 11v9m5-15v18m5-21v21m5-16v14m5-10v8"/></svg>
+<h1>Audiobook Studio</h1>
+<nav class="row"><button id="historyBtn" data-icon="history">History</button><button id="books" data-icon="book">Books</button><button id="exports" data-icon="folder">Exports</button></nav>
+</header>
+<dialog id="historyBox" aria-labelledby="historyTitle">
+<div class="row"><h2 id="historyTitle">History</h2><button id="closeHistory">Close</button></div>
+<input id="filter" type="search" placeholder="Search titles, authors, files or status" aria-label="Search history">
+<div id="records"></div></dialog>
+<dialog id="keyBox" aria-labelledby="keyHeading">
+<h2 id="keyHeading">Gemini settings</h2>
+<p>Get a key from <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>.</p>
+<form id="keyForm">
+<label for="apiKey">Gemini API key</label>
+<input id="apiKey" type="password" autocomplete="off" required placeholder="Paste your key">
+<small>Encrypted for your Windows account.</small>
+<div id="keyError" role="alert"></div>
+<div class="row"><button class="primary">Save key</button><button type="button" id="forget">Remove key</button><button type="button" id="cancelKey">Cancel</button></div>
+</form></dialog>
+
+<dialog id="styleBox" aria-labelledby="styleHeading">
+<div class="row presetHeader"><h2 id="styleHeading">Thumbnail editor</h2>
+<label for="presetName">Template name</label><input id="presetName" maxlength="60" placeholder="e.g. Mystery nights…" required>
+<button id="deletePreset" hidden>Delete</button><button id="resetStyle">Reset layout</button></div>
+<div class="studioGrid">
+<div class="workspace">
+<div id="artboard" tabindex="0" aria-label="Move selected layer with arrow keys. Resize with plus and minus.">
+<canvas id="stylePreview" width="960" height="540" aria-label="Live design preview"></canvas>
+<div id="selection" hidden aria-hidden="true"><i data-corner="nw"></i><i data-corner="ne"></i><i data-corner="sw"></i><i data-corner="se"></i></div>
+</div>
+<div class="row layerBar">
+<select id="layer" aria-label="Selected layer"></select>
+<label>X<input id="posX" type="number" step="1"></label>
+<label>Y<input id="posY" type="number" step="1"></label>
+<label>Size %<input id="layerSize" type="number" min="10" step="1"></label>
+<button id="resetLayer">Reset layer</button>
+</div>
+</div>
+<div class="inspector">
+<div class="row"><h3>Background</h3>
+<input hidden type="file" id="backFile" accept="image/jpeg,image/png,image/webp" aria-label="Background image">
+<button id="pickBack">Choose image</button><button id="clearBack" hidden>Remove</button></div>
+<label class="row" id="dimRow" hidden>Dim<input type="range" id="dim" min="0" max="90" step="1"></label>
+<div class="pair">
+<div><label for="layout">Layout</label><select id="layout"><option>Classic</option><option>Press</option><option>Vinyl</option><option>Cinema</option></select></div>
+<div><label for="typeface">Font</label><select id="typeface"><option>Georgia</option><option>Cambria</option><option>Arial Black</option><option>Segoe UI</option><option>Impact</option><option>Trebuchet MS</option><option>Times New Roman</option><option>Verdana</option></select></div>
+</div>
+<div class="row swatches">
+<label>Background<input id="paper" type="color"></label>
+<label>Title<input id="ink" type="color"></label>
+<label>Accent<input id="accent" type="color"></label>
+</div>
+<label for="brandName">Brand name</label>
+<div class="row"><input id="brandName" maxlength="48" placeholder="Channel name…">
+<input id="logoFile" type="file" hidden accept="image/png,image/jpeg,image/webp" aria-label="Brand logo">
+<button id="pickLogo">Add logo</button><button id="clearLogo">Remove</button></div>
+<div class="row ordering"><button id="lower">Send back</button><button id="raise">Bring forward</button></div>
+</div></div>
+<div class="row styleActions"><small id="styleMessage" role="status"></small><button id="cancelStyle">Cancel</button><button class="primary" id="applyStyle">Save design</button></div>
+</dialog>
+<main>
+<section id="library">
+<div class="row"><h2>LibriVox</h2><button id="local" data-icon="plus">Local audio</button></div>
+<form id="search" class="row"><input id="q" type="search" placeholder="Title or author…" aria-label="Title or author"><button id="find" data-icon="search" title="Search"></button></form>
+<div class="row" id="tools"><div id="order" role="group" aria-label="Sort books">
+<button value="newest" aria-pressed="true">Newest</button>
+<button value="popular" aria-pressed="false" title="Most downloaded">Popular</button></div>
+<select id="size" aria-label="Results per page"><option value="10">10 / page</option><option value="25">25 / page</option><option value="50">50 / page</option></select></div>
+<div id="list"><div id="rows"></div></div>
+<div class="row pager"><small id="hint" role="status"></small><button id="prev" title="Previous page" data-icon="left" disabled></button><button id="next" data-icon="right" title="Next page" disabled></button></div>
+</section>
+<section id="editor" tabindex="-1">
+<div class="row artTools"><h2>Thumbnail</h2><select id="quickPreset" aria-label="Thumbnail template" disabled></select><button id="editStyle" title="Template, colors and branding">Design</button><label class="toggle"><input id="useArt" type="checkbox" checked>Include</label>
+<input type="file" hidden id="coverFile" aria-label="Cover image" accept="image/jpeg,image/png,image/webp">
+<button id="coverPick" data-icon="image">Cover</button><button id="saveArt" data-icon="download" title="Save JPEG">JPG</button></div>
+<canvas id="art" width="1920" height="1080" aria-label="Thumbnail preview"></canvas>
+<small id="artStatus" role="status"></small>
+<div class="pair">
+<div><label for="bookName">Book title</label><input id="bookName" maxlength="160"></div>
+<div><label for="author">Author</label><input id="author" maxlength="100"></div>
+</div>
+<div class="row divider"><h2>Video details</h2><button id="generate" data-icon="spark" title="Generate title, description and tags with Gemini">Gemini</button><button id="keySettings" title="Gemini API key" data-icon="key"></button></div>
+<small id="aiStatus" role="status"></small>
+<label for="title">Video title</label><input id="title" maxlength="100">
+<label for="description">Description</label><textarea rows="3" id="description"></textarea>
+<label for="tags">Tags</label><input id="tags" value="audiobook" placeholder="Comma-separated tags…">
+</section>
+<section id="settings">
+<div class="row"><h2>Export</h2><span class="format">MP4 · H.264</span></div>
+<label for="bg">Background</label><div class="row"><select id="bg"></select><button id="browse" title="Browse videos" data-icon="folder"></button></div>
+<div class="exportOptions">
+<div><label for="resolution">Resolution</label><select id="resolution">
+<option value="480">480p</option><option value="720" selected>720p</option>
+<option value="1080">1080p</option><option value="2160">4K UHD</option>
+</select></div>
+<div><label for="profile">Quality</label><select id="profile" aria-describedby="qualityHint">
+<option value="high">High</option><option value="balanced" selected>Balanced</option>
+<option value="compact">Compact</option><option value="still">Smallest</option>
+</select></div>
+</div>
+<small id="qualityHint" aria-live="polite"></small>
+<div class="row limit"><label for="minutes">Part limit</label><input id="minutes" type="number" min="1" max="660" value="660" required><span>min</span></div>
+<details id="parts" hidden><summary id="partCount" aria-live="polite"></summary><div id="partList"></div></details>
+<div class="row divider"><h2>YouTube</h2><label class="toggle"><input type="checkbox" id="upload" checked>Auto-upload</label></div>
+<label for="project">Google project</label>
+<div class="row"><select id="project"></select><button id="importProject" title="Import Google project JSON" data-icon="import">JSON</button></div>
+<input hidden id="projectFile" aria-label="Project file" type="file" accept=".json,application/json">
+<small id="projectInfo" role="status"></small>
+<label for="channel">Channel</label>
+<div class="row"><select id="channel"><option value="">Select channel</option></select><button id="addChannel" title="Add account" data-icon="plus"></button><button id="removeChannel" title="Remove account" data-icon="minus" disabled></button></div>
+<small id="channelInfo" role="status"></small>
+<label for="privacy">Visibility</label><select id="privacy"><option value="private">Private</option><option value="unlisted">Unlisted</option><option value="public" selected>Public</option></select>
+<label class="toggle cleanup"><input type="checkbox" id="recycle">Recycle export after upload</label>
+<div class="row divider"><h2>Activity</h2><span id="status" role="status"></span></div>
+<div id="log" role="log" tabindex="0"></div>
+</section>
+</main>
+<footer class="row"><span id="chosen"></span><button id="mark" disabled>Mark done</button>
+<span id="error" role="alert"></span>
+<div class="row actions"><button id="cancelJob" hidden>Cancel</button><button id="download" data-icon="download" disabled>Download</button><button id="existing" data-icon="upload" title="Upload existing videos">Upload</button><button class="primary" id="run">Create</button></div></footer>
+<script>
+const $=id=>document.getElementById(id)
+let book=null, files=[], busy=false, generation=0, generating=false, pending=false
+let originalTitle='', lastSuggestion='', connecting=false
+let project='', switching=false
+let activeJob='', cancelling=false, starting=false, polling=false, libraryBooks=[]
+async function loadProjects(action='projects',data={}){
+ switching=true;controls()
+ try{
+  const {items,active}=await api(action,data)
+  $('project').replaceChildren()
+  for(const item of items){
+   const suffix=items.filter(i=>i.name===item.name).length>1?' · '+item.id.slice(0,6):''
+   $('project').add(new Option(item.name+suffix,item.id))
+  }
+  project=active
+  $('project').value=project
+  $('channel').replaceChildren(new Option('Select channel',''))
+  $('projectInfo').textContent=action==='projects/import'?'Project saved.':''
+  await loadChannels()
+ }catch(err){
+  $('project').value=project
+  $('projectInfo').textContent=err.message
+ }finally{switching=false;controls()}
+}
+$('project').onchange=()=>loadProjects('projects/select',{project:$('project').value})
+$('importProject').onclick=()=>$('projectFile').click()
+$('projectFile').onchange=async()=>{
+ const file=$('projectFile').files[0]
+ $('projectFile').value=''
+ if(!file)return
+ if(file.size>32768){$('projectInfo').textContent='Choose a Google Desktop app OAuth JSON file under 32 KB.';return}
+ $('projectInfo').textContent='Checking project…'
+ await loadProjects('projects/import',{text:await file.text()})
+}
+function channelChanged(){
+ $('channelInfo').textContent=''
+ controls()
+}
+async function loadChannels(id=''){
+ const items=project?await api('channels',{project}):[]
+ $('channel').replaceChildren(new Option('Select channel',''))
+ for(const item of items)$('channel').add(new Option(item.name,item.id))
+ $('channel').value=items.some(item=>item.id===id)?id:''
+ channelChanged()
+}
+$('channel').onchange=channelChanged
+$('addChannel').onclick=async()=>{
+ connecting=true;controls()
+ $('channelInfo').textContent='Signing in…'
+ try{
+  const added=await api('channels/add',{project})
+  await loadChannels(added.id)
+ }catch(err){$('channelInfo').textContent=err.message}
+ finally{connecting=false;controls()}
+}
+$('removeChannel').onclick=async()=>{
+ const option=$('channel').selectedOptions[0]
+ if(!confirm('Remove '+option.textContent+' from this computer? Your YouTube channel and videos will stay online.'))return
+ await api('channels/remove',{id:option.value,project})
+ await loadChannels()
+}
+async function settings(resume=false){
+ const state=await api('gemini/settings')
+ if(resume&&state.configured)return true
+ pending=resume
+ $('forget').hidden=!state.saved
+ $('keyError').textContent=''
+ $('apiKey').value=''
+ $('keyBox').showModal()
+ return false
+}
+$('keySettings').onclick=()=>settings()
+$('cancelKey').onclick=()=>$('keyBox').close()
+$('keyBox').onclose=()=>{$('apiKey').value=''}
+$('forget').onclick=async()=>{
+ await api('gemini/settings',{remove:true})
+ $('keyBox').close();$('aiStatus').textContent='Saved key removed.'
+}
+$('keyForm').onsubmit=async e=>{
+ e.preventDefault()
+ try{
+  await api('gemini/settings',{key:$('apiKey').value})
+  $('keyBox').close();$('aiStatus').textContent='Key saved.'
+  if(pending==='create')start('create')
+  else if(pending)generate()
+ }catch(err){$('keyError').textContent=err.message}
+}
+let aiRequest=0
+const metadataFields=['title','description','tags']
+const drafts=new Map()
+let edited=new Set()
+function rememberDetails(){
+ if(book)drafts.set(book.identifier,Object.fromEntries([...edited].map(id=>[id,$(id).value])))
+}
+for(const id of metadataFields)$(id).addEventListener('input',()=>{
+ edited.add(id)
+ rememberDetails()
+})
+async function generate(automatic=false){
+ if(generating)return
+ const request=++aiRequest
+ const fields=metadataFields
+ const snapshot=()=>JSON.stringify(fields.map(id=>$(id).value))
+ const before=snapshot(), source=book, local=files, version=generation
+ const name=source?String(source.title):$('title').value.trim()
+ if(!name){$('aiStatus').textContent='Select a book or enter its name under Video title.';return}
+ generating=true;controls()
+ try{
+  if(!await settings(automatic?'create':true))return
+  if(request!==aiRequest)return
+  $('aiStatus').textContent='Generating…'
+  const title=!source&&name===lastSuggestion?originalTitle:name
+  const result=await api('gemini/generate',{title,author:String(source?.creator||'')})
+  if(request!==aiRequest)return
+  if(source!==book||local!==files||version!==generation||before!==snapshot()){
+   $('aiStatus').textContent='Edits kept.';return
+  }
+  if(source)result.description+='\n\nLibriVox · https://archive.org/details/'+source.identifier
+  for(const id of fields)if(!automatic||!edited.has(id))$(id).value=result[id]
+  edited=new Set(fields)
+  rememberDetails()
+  originalTitle=title;lastSuggestion=result.title
+  previewParts()
+  $('aiStatus').textContent=''
+  return true
+ }catch(err){if(request===aiRequest)$('aiStatus').textContent=err.message}
+ finally{if(request===aiRequest){generating=false;controls()}}
+}
+$('generate').onclick=()=>generate()
+let completed=new Set(), records=[], completionVersion=-1
+async function refreshDone(){
+ completed=new Set(await api('done'))
+ document.querySelectorAll('#rows .record').forEach(r=>r.classList.toggle('done',completed.has(r.dataset.id)))
+ controls()
+}
+function showRecords(){
+ const list=$('records'), query=$('filter').value.trim().toLowerCase()
+ list.replaceChildren()
+ for(const item of records){
+  if(![item.title,item.original,item.path,item.state].join(' ').toLowerCase().includes(query))continue
+  const line=document.createElement('div')
+  function add(tag,text){
+   const el=document.createElement(tag);el.textContent=text;line.append(el);return el
+  }
+  if(completed.has(item.source)&&['Downloaded','Created','Marked done'].includes(item.state))add('button','Mark undone').onclick=async()=>{
+   await api('undo',{source:item.source});await refreshDone();await loadHistory()
+  }
+  add('strong',item.title)
+  add('small',item.state+' · '+new Date(item.created.replace(' ','T')+'Z').toLocaleString())
+  if(item.original)add('small',item.original)
+  if(item.path)add('small',item.path)
+  if(item.youtube){
+   if(!busy&&!item.state.endsWith('Local copy removed'))add('button','Recycle local video').onclick=async()=>{
+    if(!confirm('Move this local video to the Recycle Bin?\n'+item.path))return
+    try{await api('recycle',{id:item.id});await loadHistory()}
+    catch(err){alert(err.message)}
+   }
+   const link=add('a','Watch on YouTube')
+   link.href='https://youtu.be/'+encodeURIComponent(item.youtube);link.target='_blank';link.rel='noopener'
+  }
+  list.append(line)
+ }
+ if(!list.children.length)list.textContent=query?'No matching videos.':'No history yet.'
+}
+async function loadHistory(){records=await api('history');showRecords()}
+$('historyBtn').onclick=async()=>{$('filter').value='';await loadHistory();$('historyBox').showModal()}
+$('closeHistory').onclick=()=>$('historyBox').close()
+$('filter').oninput=showRecords
+$('mark').onclick=async()=>{
+ if(completed.has(book.identifier))await api('undo',{source:book.identifier})
+ else await api('mark',{book,files,title:$('title').value.trim()||book.title})
+ await refreshDone()
+}
+const basename=p=>p.split(/[\\/]/).pop()
+async function api(path,data={}){
+ const res=await fetch('/'+path,{method:'POST',headers:{'X-Studio':'__TOKEN__'},body:JSON.stringify(data)})
+ const value=await res.json()
+ if(!res.ok)throw Error(value.error||'Restart Audiobook Studio and refresh.')
+ return value
+}
+function error(e){$('error').textContent='  '+e.message}
+window.onunhandledrejection=e=>error(e.reason)
+function controls(){
+ $('library').inert=$('editor').inert=busy
+ for(const id of ['upload','privacy','bg','minutes','browse','resolution','profile'])$(id).disabled=busy
+ $('recycle').disabled=busy||!$('upload').checked
+ $('cancelJob').hidden=!busy
+ $('cancelJob').disabled=cancelling||starting||!activeJob
+ $('cancelJob').textContent=cancelling?'Cancelling…':'Cancel'
+ $('project').disabled=$('importProject').disabled=busy||connecting||switching
+ $('channel').disabled=$('addChannel').disabled=busy||connecting||switching||!project
+ $('removeChannel').disabled=busy||connecting||switching||!$('channel').value
+ $('mark').disabled=busy||!book
+ $('mark').textContent=completed.has(book?.identifier)?'Mark undone':'Mark done'
+ $('download').disabled=busy||!book||generating||switching||connecting
+ $('generate').disabled=$('keySettings').disabled=busy||generating
+ const waiting=changingPreset||loadingCover&&$('useArt').checked
+ $('editStyle').disabled=$('quickPreset').disabled=busy||changingPreset
+ $('saveArt').disabled=changingPreset||loadingCover||!$('bookName').value.trim()
+ $('run').disabled=busy||generating||connecting||switching||waiting||(!book&&!files.length)
+ $('existing').disabled=busy||generating||connecting||switching||waiting
+ $('run').textContent=busy?'Working…':$('upload').checked?'Create & upload':'Create'
+}
+$('upload').onchange=controls
+function qualityHint(){
+ $('qualityHint').textContent={
+  high:'30 fps · More detail · Larger files',
+  balanced:'30 fps · Standard quality',
+  compact:'15 fps · Smaller files with motion',
+  still:'First frame only · 48 kb/s mono audio'
+ }[$('profile').value]
+}
+function setExport({resolution,profile}){
+ $('resolution').value=resolution||'720'
+ $('profile').value=profile||'balanced'
+ qualityHint()
+}
+$('profile').onchange=qualityHint
+let runtime=null, durationRequest=0
+function clock(seconds){
+ const n=Math.round(seconds)
+ return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(x=>String(x).padStart(2,'0')).join(':')
+}
+function previewParts(){
+ if(!runtime)return
+ const limit=$('minutes').valueAsNumber*60-runtime.margin
+ const list=$('partList')
+ list.replaceChildren()
+ if(!$('minutes').validity.valid){
+  $('partCount').textContent='Enter 1–660 minutes'
+  return
+ }
+ const count=Math.ceil(runtime.seconds/limit)
+ $('partCount').textContent='Est. '+count+(count===1?' part':' parts')+' · '+clock(runtime.seconds)
+ if(!$('parts').open)return
+ const title=$('title').value.trim()||'Video'
+ for(let i=1;i<=count;i++){
+  const row=document.createElement('div'), label=document.createElement('span')
+  const suffix=count>1?' · Part '+i:''
+  label.textContent=title.slice(0,100-suffix.length)+suffix
+  row.append(label,clock(Math.min(limit,runtime.seconds-(i-1)*limit)))
+  list.append(row)
+ }
+}
+async function checkDuration(){
+ const request=++durationRequest
+ runtime=null
+ $('parts').hidden=!book&&!files.length
+ $('partList').replaceChildren()
+ if($('parts').hidden)return
+ $('partCount').textContent='Checking length…'
+ try{
+  const result=await api('duration',{identifier:book?.identifier,files:book?[]:files})
+  if(request!==durationRequest)return
+  runtime=result;previewParts()
+ }catch{
+  if(request===durationRequest)$('partCount').textContent='Length unavailable'
+ }
+}
+$('minutes').oninput=$('parts').ontoggle=previewParts
+$('title').addEventListener('input',previewParts)
+function select(b,row){
+ aiRequest++;generating=false
+ edited=new Set()
+ $('aiStatus').textContent='';originalTitle=lastSuggestion=''
+ book=b
+ checkDuration()
+ resetArt(b)
+ $('chosen').textContent=b?b.title:''
+ document.querySelectorAll('#rows .record').forEach(r=>{
+  r.classList.toggle('active',r===row)
+  r.setAttribute('aria-pressed',String(r===row))
+ })
+ if(b){
+ files=[]
+ $('title').value=String(b.title).slice(0,100)
+ $('description').value=b.title+' — '+(b.creator||'')+'\nLibriVox · https://archive.org/details/'+b.identifier
+ $('tags').value='audiobook, LibriVox'
+ const draft=drafts.get(b.identifier)
+ if(draft)for(const id of Object.keys(draft)){
+  $(id).value=draft[id];edited.add(id)
+ }
+ }
+ controls()
+}
+const icons={
+ history:'M3 11a9 9 0 1 1 2 7 M3 5v6h6 M12 7v5l4 2',
+ book:'M3 4h5q4 0 4 3v14q0-3-4-3H3z M21 4h-5q-4 0-4 3v14q0-3 4-3h5z',
+ folder:'M2 6V4h8l2 3h10v13H2z M2 10h20',
+ plus:'M5 12h14 M12 5v14',minus:'M5 12h14',
+ left:'M15 6l-6 6 6 6',right:'M9 6l6 6-6 6',
+ search:'M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0 M16 16l5 5',
+ download:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
+ upload:'M12 16V3M7 8l5-5 5 5M4 16v5h16v-5',
+ import:'M3 3h10l6 6v12H3z M12 3v7h7 M7 15h8m-3-3 3 3-3 3',
+ spark:'M10 4q1 9 8 9-7 1-8 9-1-8-8-9 7-1 8-9 M19 2v6m-3-3h6',
+ key:'M21 8a5 5 0 1 1-10 0 5 5 0 0 1 10 0M12 12l-9 9v-4l7-7M7 17l2 2',
+ image:'M3 3h18v18H3z M3 18l6-6 4 4 3-3 5 5 M17 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0'
+}
+for(const btn of document.querySelectorAll('[data-icon]')){
+ if(!btn.textContent){btn.classList.add('icon');btn.setAttribute('aria-label',btn.title)}
+ btn.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+icons[btn.dataset.icon]+'"/></svg>')
+}
+for(const field of document.querySelectorAll('input,select,textarea')){
+ field.name=field.id;field.autocomplete='off'
+}
+function recording(b,order){
+ const r=document.createElement('button')
+ r.className='record'
+ r.dataset.id=b.identifier
+ r.classList.toggle('done',completed.has(b.identifier))
+ r.setAttribute('aria-pressed','false')
+ r.innerHTML='<span class="cover"><span></span></span><span><strong></strong><small></small></span><span class="count"></span>'
+ r.querySelector('.cover span').textContent=String(b.title)[0]
+ r.querySelector('strong').textContent=b.title
+ r.querySelector('small').textContent=b.creator||'—'
+ const img=new Image(38,38)
+ img.alt='';img.loading='lazy';img.referrerPolicy='no-referrer'
+ img.onerror=()=>img.remove()
+ img.src='https://archive.org/services/img/'+encodeURIComponent(b.identifier)
+ r.querySelector('.cover').append(img)
+ const count=r.querySelector('.count')
+ count.textContent=order==='newest'?(b.publicdate||'—').slice(0,10):new Intl.NumberFormat(undefined,{notation:'compact',maximumFractionDigits:1}).format(b.downloads||0)
+ r.title=b.title+' — '+(b.creator||'')+' · '+Number(b.downloads||0).toLocaleString()+' downloads'
+ r.onclick=()=>{if(book!==b)select(b,r)}
+ $('rows').append(r)
+ return r
+}
+
+let currentPage=1, keyword=''
+async function search(page=1, q=$('q').value.trim()){
+ const id=++generation
+ const order=$('order').querySelector('[aria-pressed=true]').value, size=Number($('size').value)
+ $('prev').disabled=$('next').disabled=true
+ files=[];select(null);$('rows').replaceChildren()
+ $('title').value='';$('description').value='';$('tags').value='audiobook'
+ $('hint').textContent='Searching Internet Archive…'
+ try{
+ const {books:results,total,start}=await api('search',{q,order,page,size})
+ if(id!==generation)return
+ currentPage=page;keyword=q
+ $('prev').disabled=page===1
+ $('next').disabled=start+results.length>=total||!results.length
+ $('hint').textContent=results.length?(start+1)+'–'+(start+results.length)+' of '+total.toLocaleString():'No matches'
+ $('list').scrollTop=0
+ libraryBooks=results
+ const buttons=results.map(b=>recording(b,order))
+ if(results.length)select(results[0],buttons[0])
+ }catch(e){if(id===generation)$('hint').textContent='Search failed. Try again or use local audio. '+e.message}
+}
+$('search').onsubmit=e=>{e.preventDefault();search()}
+$('prev').onclick=()=>search(currentPage-1,keyword)
+$('next').onclick=()=>search(currentPage+1,keyword)
+for(const button of $('order').children)button.onclick=()=>{
+ if(button.getAttribute('aria-pressed')==='true')return
+ for(const item of $('order').children)item.setAttribute('aria-pressed',String(item===button))
+ search()
+}
+$('size').onchange=()=>search()
+$('local').onclick=async()=>{
+ const paths=await api('pick',{kind:'audio'})
+ if(!paths.length)return
+ generation++;files=paths;select(null);$('rows').replaceChildren()
+ $('prev').disabled=$('next').disabled=true
+ $('hint').textContent=files.length+' local files'
+ $('chosen').textContent=basename(files[0])
+ files.forEach((p,i)=>{
+  const r=document.createElement('div')
+  r.className='localFile';r.textContent=(i+1)+'. '+basename(p);r.title=p
+  $('rows').append(r)
+ })
+ $('title').value=basename(files[0]).replace(/\.[^.]+$/,'').slice(0,100)
+ $('bookName').value=$('title').value;drawThumbnail()
+ $('description').value='';$('tags').value='audiobook'
+}
+function background(path){$('bg').add(new Option(basename(path),path))}
+$('browse').onclick=async()=>{const [p]=await api('pick',{kind:'video'});if(p){background(p);$('bg').value=p}}
+$('books').onclick=()=>api('open',{folder:'books'})
+$('exports').onclick=()=>api('open',{folder:'final'})
+async function start(mode){
+ if(busy||generating||starting)return
+ $('error').textContent=''
+ const data={mode,files,book,project,upload:$('upload').checked,channel:$('channel').value,
+  recycle:$('recycle').checked,view:{book,files,libraryBooks,keyword,currentPage,order:$('order').querySelector('[aria-pressed=true]').value,
+   size:$('size').value,hint:$('hint').textContent,next:$('next').disabled,bookName:$('bookName').value,author:$('author').value,useArt:$('useArt').checked}}
+ data.view.design=design
+ data.view.preset=selectedPreset
+ if(artwork){
+  const cover=document.createElement('canvas')
+  const scale=Math.min(1,1000/Math.max(artwork.width,artwork.height))
+  cover.width=Math.max(1,Math.round(artwork.width*scale));cover.height=Math.max(1,Math.round(artwork.height*scale))
+  cover.getContext('2d').drawImage(artwork,0,0,cover.width,cover.height)
+  data.view.cover=cover.toDataURL('image/png')
+ }
+ if(mode!=='download'&&$('useArt').checked&&$('bookName').value.trim())data.thumbnail=jpeg().split(',')[1]
+ const destination=$('channel').selectedOptions[0].textContent
+ if((mode==='upload'||(mode==='create'&&data.upload))&&!data.channel){
+  $('channelInfo').textContent='Choose a channel.'
+  $('channel').focus();return
+ }
+ for(const id of ['title','background','minutes','description','tags','privacy','resolution','profile'])data[id]=$(id==='background'?'bg':id).value.trim()
+ if(mode==='create'){
+ if(!data.title||!data.background)throw Error('Enter a title and select a background video.')
+ if(!$('minutes').reportValidity())return
+ if(await api('duplicate',data)&&!confirm('This recording is already marked done. Create another copy?'))return
+ if(data.book!==book||data.files!==files||busy||generating)return
+ if(data.upload&&book&&edited.size<metadataFields.length){
+  if(!await generate(true))return
+ }
+ if(data.channel!==$('channel').value||data.project!==project||data.upload!==$('upload').checked||
+    data.resolution!==$('resolution').value||data.profile!==$('profile').value||
+    data.privacy!==$('privacy').value||data.background!==$('bg').value||data.minutes!==$('minutes').value||
+    data.recycle!==$('recycle').checked||data.view.useArt!==$('useArt').checked||data.view.design!==design||
+    data.view.bookName!==$('bookName').value||data.view.author!==$('author').value||busy){
+  throw Error('Settings changed. Click Create again.')
+ }
+ for(const id of metadataFields)data[id]=$(id).value.trim()
+ }
+ data.view.edited=[...edited]
+ if(mode==='upload'){
+ data.files=await api('pick',{kind:'video'});data.book=null
+ if(!data.files.length)return
+ data.title=data.title||basename(data.files[0]).replace(/\.[^.]+$/,'')
+ const warning=await api('duplicate',data)?'At least one selected file has already been uploaded. ':''
+ if(!confirm(warning+'Upload '+data.files.length+' video(s) to '+destination+' as '+data.privacy+' using “'+data.title+'”?'))return
+ }
+ activeJob='';starting=busy=true;controls()
+ try{await api('run',data)}finally{starting=false;await poll()}
+}
+$('cancelJob').onclick=async()=>{
+ cancelling=true;controls()
+ try{await api('cancel',{job:activeJob})}finally{await poll()}
+}
+$('run').onclick=()=>start('create')
+$('download').onclick=()=>start('download')
+$('existing').onclick=()=>start('upload')
+async function restoreJob(){
+ const data=await api('snapshot'), view=data.view
+ if(!view)return
+ aiRequest++;generation++;generating=false
+ book=view.book;files=view.files;libraryBooks=view.libraryBooks
+ if(view.design)await restoreDesign(view.design)
+ if(view.preset&&[...$('quickPreset').options].some(o=>o.value===view.preset)){
+  selectedPreset=view.preset;$('quickPreset').value=selectedPreset
+ }
+ currentPage=view.currentPage;keyword=view.keyword
+ $('q').value=keyword;$('size').value=view.size
+ for(const item of $('order').children)item.setAttribute('aria-pressed',String(item.value===view.order))
+ $('hint').textContent=view.hint;$('next').disabled=view.next;$('prev').disabled=!book||currentPage===1
+ $('rows').replaceChildren()
+ if(book){
+  for(const b of libraryBooks){
+   const row=recording(b,view.order)
+   if(b.identifier===book.identifier){book=b;row.classList.add('active');row.setAttribute('aria-pressed','true')}
+  }
+ }else for(const path of files){
+  const row=document.createElement('div');row.className='localFile';row.textContent=basename(path);$('rows').append(row)
+ }
+ $('chosen').textContent=book?.title||basename(files[0]||data.title)
+ for(const id of ['title','description','tags','privacy','minutes'])$(id).value=data[id]
+ setExport(data)
+ edited=new Set(view.edited||[])
+ rememberDetails()
+ $('upload').checked=data.upload;$('recycle').checked=data.recycle;$('useArt').checked=view.useArt
+ if(data.background&&![...$('bg').options].some(o=>o.value===data.background))background(data.background)
+ $('bg').value=data.background
+ $('bookName').value=view.bookName;$('author').value=view.author
+ checkDuration()
+ $('aiStatus').textContent='';$('artStatus').textContent=''
+ requestId++;loadingCover=false;artwork=null
+ if(view.cover)loadArt(view.cover,true)
+ else if(book)loadArt(book.identifier)
+ else drawThumbnail()
+ project=data.project;$('project').value=project
+ await loadChannels(data.channel)
+ controls()
+}
+async function poll(){
+ if(starting||polling)return
+ polling=true
+ try{
+ const state=await api('state')
+ if(starting)return
+ const finished=busy&&!state.busy
+ const restore=state.busy&&!busy&&state.job!==activeJob
+ activeJob=state.job;cancelling=state.cancelling;busy=state.busy;controls()
+ if(restore)await restoreJob()
+ if(finished||completionVersion!==state.completion){
+  completionVersion=state.completion
+  await refreshDone();if($('historyBox').open)await loadHistory()
+ }
+ $('status').classList.toggle('failed',state.status==='Failed')
+ if($('status').textContent!==state.status)$('status').textContent=state.status
+ const log=$('log'),msg=state.events.join('\n')
+ if(log.textContent!==msg){log.textContent=msg;log.scrollTop=log.scrollHeight}
+ }finally{polling=false}
+}
+/* THUMBNAIL */
+async function init(){
+ controls()
+ await Promise.all([loadProjects(),api('inputs').then(paths=>paths.forEach(background)),loadPreset(),
+                    api('export-settings').then(setExport)])
+ await poll()
+ if(!busy)search()
+ setInterval(poll,1000)
+}
+init()
+</script></html>
