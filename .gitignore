@@ -33,3 +33,4 @@
 !/app/packaging/requirements-build.txt
 !/app/packaging/setup.iss
 !/app/packaging/test_package.py
+!/app/packaging/test_pipeline.py
